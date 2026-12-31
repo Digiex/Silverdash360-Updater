@@ -115,25 +115,52 @@ sealed class Session
         host.AddTitles(new Titles(this));
         host.AddMainSetting(() => new MenuEntry { Id = "silverdash-updater", Title = host.Name, Detail = state, Run = Begin });
         Background.OnUi(() => Look(false));
-        TakeUpdatePage();
+        TakeUpdatePage(60);
     }
 
     // 1.1.0's own update page offers the release and then fails to install it. Its "update now" is made this plugin's:
     // the page shows its bar and what's going on as it would, and the files are put in place by updater.xex. The
     // page isn't a plugin's to change, so its parts are found by the names 1.1.0 gave them, which is the one version
     // this runs in; where one isn't found the page is left as it is, and the entry in Apps and settings still works.
-    void TakeUpdatePage()
+    // Plugins start before the dashboard has made its frame: it is looked for again, each second for a minute.
+    void TakeUpdatePage(int tries)
     {
         try
         {
-            object frame = typeof(UpdateService).Assembly.GetType("Program", true).GetProperty("Frame").GetValue(null);
-            EventInfo navigated = frame.GetType().GetEvent("Navigated");
+            const BindingFlags Static = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+            // By its get method: a build's trimming can leave a property's methods and take the property itself.
+            MethodInfo get = typeof(UpdateService).Assembly.GetType("Silverdash360.Dashboard", true).GetMethod("get_Frame", Static)
+                ?? throw new MissingMemberException("Dashboard", "Frame");
+            object frame = get.Invoke(null, null);
+            if (frame == null)
+            {
+                if (tries > 0)
+                {
+                    new System.Threading.Thread(() =>
+                    {
+                        System.Threading.Thread.Sleep(1000);
+                        Background.OnUi(() => TakeUpdatePage(tries - 1));
+                    }) { IsBackground = true }.Start();
+                }
+                else
+                {
+                    host.Log("the update page is left as it is: the dashboard has no frame");
+                }
+                return;
+            }
+            EventInfo navigated = frame.GetType().GetEvent("Navigated") ?? throw new MissingMemberException(frame.GetType().Name, "Navigated");
+            MethodInfo opened = typeof(Session).GetMethod(nameof(Opened), BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new MissingMemberException("Session", "Opened");
+            if (navigated.AddMethod == null || navigated.EventHandlerType == null)
+            {
+                throw new MissingMemberException(frame.GetType().Name, "Navigated's add");
+            }
             navigated.AddEventHandler(frame, Delegate.CreateDelegate(navigated.EventHandlerType, this,
                 typeof(Session).GetMethod(nameof(Opened), BindingFlags.Instance | BindingFlags.NonPublic)));
         }
         catch (Exception e)
         {
-            host.Log("the update page is left as it is: {0}", e.Message);
+            host.Log("the update page is left as it is: {0}", e);
         }
     }
 
@@ -158,7 +185,7 @@ sealed class Session
         }
         catch (Exception e)
         {
-            host.Log("the update page is left as it is: {0}", e.Message);
+            host.Log("the update page is left as it is: {0}", e);
         }
     }
 
