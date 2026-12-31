@@ -45,7 +45,9 @@ move	_release/files/Silverdash360.dll	Silverdash360.dll
 ?rmtree	_release
 ```
 
-It then copies `updater.xex` into the `updater` folder and starts it, which ends the dashboard. `updater.xex` is the
+A release that brings an updater of its own (1.2.0 and later have an `updater` folder) has that folder's files put
+in place first, and they are left out of the job: its `updater.xex` is the program that runs. For a release without
+one the plugin copies its own `updater.xex` there. It then starts it, which ends the dashboard. `updater.xex` is the
 Xbox 360 ADK's small native program for this (`native\updater` there, where the job's format is written down): it
 reads the whole job before the first step, does the steps while no file is in use, keeps count in `update.done` so a
 job cut short by the power goes on where it stopped, and starts `default.xex`, now the new version.

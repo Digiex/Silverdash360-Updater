@@ -37,6 +37,7 @@ def main():
     parser.add_argument('--port', type=int, default=8767)
     parser.add_argument('--before', help="an earlier release's zip: the copy starts as that and updates itself to --from first, as most consoles got there")
     parser.add_argument('--plugin', default=os.path.join(ROOT, 'src', 'bin', 'Release', 'Plugins', PLUGIN))
+    parser.add_argument('--package', help="the plugin's package as it is released (dist\\Silverdash360-Update-<version>.zip), in place of --plugin's folder")
     parser.add_argument('--max', default='1.1.0', help="the entry's maxSilverdash")
     args = parser.parse_args()
 
@@ -54,8 +55,10 @@ def main():
     work = os.path.join(HERE, 'out')
     os.makedirs(work, exist_ok=True)
     package = os.path.join(work, PLUGIN + '.zip')
-    with zipfile.ZipFile(package, 'w', zipfile.ZIP_DEFLATED) as z:
-        for folder, _, names in os.walk(args.plugin):
+    if args.package:
+        package = os.path.abspath(args.package)
+    with zipfile.ZipFile(package, 'r' if args.package else 'w', zipfile.ZIP_DEFLATED) as z:
+        for folder, _, names in os.walk('' if args.package else args.plugin):
             for name in names:
                 path = os.path.join(folder, name)
                 z.write(path, os.path.relpath(path, args.plugin).replace(os.sep, '/'))
@@ -198,7 +201,8 @@ def run(ru, target, server, args, have, to, index):
         ru.check(target.read(name) == content, "%s, which isn't a build's, was not kept" % name)
     names = target.names('updater')
     log = text(target, 'updater/updater.log')
-    ru.check('update.last' in names and 'update.done' not in names and 'update.job' not in names, 'the updater folder has %s' % sorted(names))
+    # The finished job: update.last as updater.xex leaves it, which a version on the kit's updater renames at its start.
+    ru.check(('update.last' in names or 'update.old' in names) and 'update.done' not in names and 'update.job' not in names, 'the updater folder has %s' % sorted(names))
     ru.check(target.stat('_release') is None, '_release is left')
     ru.check('failed' not in log and 'done now' in log, "the updater's log: %s" % log[-400:])
     ru.say('      updater.xex: %s' % log[log.rfind('updater: ', 0, log.find('done now')) + 9:log.find('done now') + 8])

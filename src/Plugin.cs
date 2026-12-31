@@ -222,11 +222,27 @@ sealed class Session
         {
             throw new IOException(longName + ": the name is too long for the console");
         }
+        // A release that brings an updater of its own (1.2.0 and later: updater/ among its files) has those files put
+        // in place here, and its updater.xex is the program that runs: the job leaves them out, as a running program
+        // can't move itself aside.
+        List<string> brought = paths.Where(p => p.StartsWith(UpdaterFolder + "/", StringComparison.OrdinalIgnoreCase)).ToList();
+        paths = paths.Except(brought).ToList();
         List<string> job = Job(files, folder, unpacked, paths);
         string updater = folder + "/" + UpdaterFolder;
         if (files.Stat(updater) == null)
         {
             files.CreateDirectory(updater);
+        }
+        bool own = false;
+        foreach (string relative in brought)
+        {
+            string parent = relative.Substring(0, relative.LastIndexOf('/'));
+            if (files.Stat(folder + "/" + parent) == null)
+            {
+                files.CreateDirectory(folder + "/" + parent);
+            }
+            Write(files, folder + "/" + relative, files.ReadAllBytes(unpacked + "/" + relative));
+            own |= string.Equals(relative, UpdaterFolder + "/" + UpdaterName, StringComparison.OrdinalIgnoreCase);
         }
         foreach (string old in new[] { JobName, DoneName })
         {
@@ -235,10 +251,14 @@ sealed class Session
                 files.Delete(updater + "/" + old, false);
             }
         }
-        Write(files, updater + "/" + UpdaterName, File.ReadAllBytes(program));
+        if (!own)
+        {
+            Write(files, updater + "/" + UpdaterName, File.ReadAllBytes(program));
+        }
         // The job last: with it there, the program has everything it needs.
         Write(files, updater + "/" + JobName, Encoding.UTF8.GetBytes(string.Join("\n", job) + "\n"));
-        host.Log("{0} files to place, {1} steps", paths.Count, job.Count - 1);
+        host.Log("{0} files to place, {1} steps, {2}", paths.Count, job.Count - 1,
+                 own ? "by the release's own updater.xex" : "by this plugin's updater.xex");
         return updater + "/" + UpdaterName;
     }
 
