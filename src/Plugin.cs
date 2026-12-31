@@ -28,25 +28,8 @@ namespace Digiex.SilverdashUpdater;
 
 public sealed class Plugin : IPlugin
 {
-    // The last version that needs this.
-    static readonly Version Last = new Version(1, 1, 0);
-
-    const string StageFolder = "_release", UnpackedFolder = "files", ZipName = "release.zip", RetiredFolder = "bak";
-    const string UpdaterFolder = "updater", UpdaterName = "updater.xex", JobName = "update.job", DoneName = "update.done";
-    static readonly string[] NotInstalled = { "LICENSE.md", "INSTALL.txt" };
-    // Placed last, once everything they load is in place, as 1.1.0's own updater has them.
-    static readonly string[] PlacedLast = { "Silverdash360.dll", "default.xex" };
-
-    PluginHost host;
-    UpdateService service;
-    UpdateService.Release found;
-    string state;
-    bool working;
-    DateTime shown;
-
     public void Start(PluginHost host)
     {
-        this.host = host;
         // A PC's Silverdash updates itself, and updater.xex is the console's.
         if (!OnConsole())
         {
@@ -55,13 +38,17 @@ public sealed class Plugin : IPlugin
         }
         try
         {
-            Begin1_1();
+            Begin(host);
         }
         catch (Exception e)
         {
             // A later Silverdash, whose updater isn't the one this knows.
             host.Log("nothing to do here: {0}", e.Message);
         }
+    }
+
+    public void Stop()
+    {
     }
 
     // The platform Silverdash was built for, as its store has it; where that can't be read, whatever isn't Windows.
@@ -83,10 +70,40 @@ public sealed class Plugin : IPlugin
         return !OperatingSystem.IsWindows();
     }
 
-    // Everything that names 1.1.0's updater is from here on, in methods of their own: where that updater is another,
-    // they fail as they're compiled, which Start catches, and the plugin itself still loads.
+    // Everything that names 1.1.0's own code, its updater above all, is in Session: where a later Silverdash has it
+    // otherwise, this fails as it is compiled, Start says so in the log, and the plugin itself still loads.
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    void Begin1_1()
+    static void Begin(PluginHost host)
+    {
+        new Session(host).Start();
+    }
+}
+
+/// <summary>The update of a Silverdash360 1.1.0, through its own updater.</summary>
+sealed class Session
+{
+    // The last version that needs this.
+    static readonly Version Last = new Version(1, 1, 0);
+
+    const string StageFolder = "_release", UnpackedFolder = "files", ZipName = "release.zip", RetiredFolder = "bak";
+    const string UpdaterFolder = "updater", UpdaterName = "updater.xex", JobName = "update.job", DoneName = "update.done";
+    static readonly string[] NotInstalled = { "LICENSE.md", "INSTALL.txt" };
+    // Placed last, once everything they load is in place, as 1.1.0's own updater has them.
+    static readonly string[] PlacedLast = { "Silverdash360.dll", "default.xex" };
+
+    readonly PluginHost host;
+    UpdateService service;
+    UpdateService.Release found;
+    string state;
+    bool working;
+    DateTime shown;
+
+    public Session(PluginHost host)
+    {
+        this.host = host;
+    }
+
+    public void Start()
     {
         if (UpdateService.Current > Last)
         {
@@ -98,10 +115,6 @@ public sealed class Plugin : IPlugin
         host.AddTitles(new Titles(this));
         host.AddMainSetting(() => new MenuEntry { Id = "silverdash-updater", Title = host.Name, Detail = state, Run = Begin });
         Background.OnUi(() => Look(false));
-    }
-
-    public void Stop()
-    {
     }
 
     // On the UI thread. The latest release, by 1.1.0's own check (which a test points at a server of its own).
@@ -363,9 +376,9 @@ public sealed class Plugin : IPlugin
 
     sealed class Titles : ITitleSource
     {
-        readonly Plugin plugin;
+        readonly Session plugin;
 
-        public Titles(Plugin plugin) => this.plugin = plugin;
+        public Titles(Session plugin) => this.plugin = plugin;
 
         public IEnumerable<PluginTitle> List()
         {

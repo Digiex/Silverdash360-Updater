@@ -3,6 +3,7 @@ later build through it, and the later build no longer lists it.
 
     python tests/console_test.py --silverdash C:\src\Silverdash360 --console 192.168.1.20 --folder /Hdd1/Apps/Xz-UpdateTest
         --from Silverdash360-Xbox360-1.1.0.zip --to trial\Silverdash360-Xbox360-1.1.1.zip --port 8767
+        [--before Silverdash360-Xbox360-1.0.0.zip]
 
 --silverdash is a checkout of Silverdash360, for its tests' debug client and stand-in release server. The console runs
 a dashboard with its debug server on; that one only carries files and starts the copy, and is started again at the
@@ -34,6 +35,7 @@ def main():
     parser.add_argument('--from', dest='have', required=True)
     parser.add_argument('--to', required=True)
     parser.add_argument('--port', type=int, default=8767)
+    parser.add_argument('--before', help="an earlier release's zip: the copy starts as that and updates itself to --from first, as most consoles got there")
     parser.add_argument('--plugin', default=os.path.join(ROOT, 'src', 'bin', 'Release', 'Plugins', PLUGIN))
     parser.add_argument('--max', default='1.1.0', help="the entry's maxSilverdash")
     args = parser.parse_args()
@@ -73,6 +75,12 @@ def main():
     }]}
     failed = None
     try:
+        if args.before:
+            before = ru.NAME.match(os.path.basename(args.before)).group(2)
+            ru.say('      putting %s in %s' % (before, target.folder))
+            target.stage(args.before)
+            target.start()
+            ru.leg(target, server, 'Xbox360', before, args.have, have)
         run(ru, target, server, args, have, to, json.dumps(index).encode())
         ru.say('PASS  %s installed the plugin from the store and updated to %s through it' % (have, to))
     except ru.Failed as e:
@@ -101,8 +109,9 @@ def run(ru, target, server, args, have, to, index):
     entries = ru.entries_of(args.to)
     host_size = os.path.getsize(args.have) and zipfile.ZipFile(args.have).getinfo('default.xex').file_size
     target.connect()
-    target.carrier = target.call('app.location').get('path')
-    ru.check(target.carrier and target.carrier.lower() != target.folder.lower(), 'the dashboard that carries the files runs in %s' % target.carrier)
+    if target.carrier is None:
+        target.carrier = target.call('app.location').get('path')
+        ru.check(target.carrier and target.carrier.lower() != target.folder.lower(), 'the dashboard that carries the files runs in %s' % target.carrier)
     if target.size('default.xex') != host_size or ru.MARKER not in target.names():
         ru.say('      putting %s in %s' % (have, target.folder))
         target.stage(args.have)
