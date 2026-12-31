@@ -39,6 +39,8 @@ def main():
     parser.add_argument('--plugin', default=os.path.join(ROOT, 'src', 'bin', 'Release', 'Plugins', PLUGIN))
     parser.add_argument('--package', help="the plugin's package as it is released (dist\\Silverdash360-Update-<version>.zip), in place of --plugin's folder")
     parser.add_argument('--max', default='1.1.0', help="the entry's maxSilverdash")
+    parser.add_argument('--through', choices=('plugin', 'page', 'itself'), default='plugin',
+                        help="what begins the update: the plugin's entry in settings; A on Silverdash360's own update page; or the plugin by itself at the start")
     args = parser.parse_args()
 
     sys.path.insert(0, os.path.join(args.silverdash, 'tests'))
@@ -131,8 +133,9 @@ def run(ru, target, server, args, have, to, index):
         target.send(b'from the version before', name)
     target.call('fs.mkdir', target.folder + '/Data')
     target.send(index, 'Data/store-index.json')
+    server.offer(to, [args.to])
     # The plugin begins an update it finds at the start by itself; here it waits for the test's server to be named.
-    for name, content in list(ru.KEPT.items()) + [(ru.DEBUG_SERVER, b'on'), ('Data/silverdash-updater.txt', b'*')]:
+    for name, content in list(ru.KEPT.items()) + [(ru.DEBUG_SERVER, b'on'), ('Data/silverdash-updater.txt', ('\nfrom %s' % server.latest).encode() if args.through == 'itself' else b'*')]:
         target.send(content, name)
 
     target.start()
@@ -150,33 +153,54 @@ def run(ru, target, server, args, have, to, index):
     ru.say('      the store: %s' % result)
     ru.check(target.size('Plugins/%s/Assets/updater.xex' % PLUGIN) or target.size('StorePending') is not None or client.call('store.status').get('restart'),
              'the plugin is neither in place nor waiting for a restart')
+    pressed = time.time()
     if client.call('store.status').get('restart') or not running(client):
         ru.say('      restarting the copy, as the store asks')
         target.start()
         client = ru.client_of(target)
-    state = wait('the plugin running', lambda: running(client), 60, ru)
-    ru.say('      the plugin runs: %s' % state)
+    if args.through != 'itself':
+        state = wait('the plugin running', lambda: running(client), 240, ru)
+        ru.say('      the plugin runs: %s' % state)
 
     # 1.1.0 is told where to look, as its own update test tells it; the page it opens is left.
-    server.offer(to, [args.to])
-    found = client.call('update.check', have, server.latest)
-    ru.check(found.get('found') == 'v' + to, '%s found no update to %s: %s' % (have, to, found))
-    client.call('ui.back')
-    client.call('settings.run', PLUGIN)       # looks, as nothing was found at the start
-    wait('the plugin finding the release', lambda: to in (detail(client) or ''), 60, ru)
-    ru.say('      the plugin says: %s' % detail(client))
-    pressed = time.time()
-    try:
-        client.call('settings.run', PLUGIN)
-    except (OSError, ConnectionError, ValueError):
-        pass
+    if args.through == 'itself':
+        ru.say('      the plugin begins by itself')
+        # The run that is up now isn't the new version's: one that started after this is.
+        pressed = time.time() - client.call('info')['uptimeMs'] / 1000 + 5
+    else:
+        found = client.call('update.check', have, server.latest)
+        ru.check(found.get('found') == 'v' + to, '%s found no update to %s: %s' % (have, to, found))
+        pressed = time.time()
+    if args.through == 'page':
+        # The page the check opened, as a user answers it.
+        wait('the update page', lambda: client.call('ui.state').get('page') == 'UpdatePage', 60, ru)
+        time.sleep(1)
+        try:
+            client.call('ui.press', 'a')
+        except (OSError, ConnectionError, ValueError):
+            pass
+        ru.say("      A on the dashboard's own update page")
+    elif args.through == 'plugin':
+        client.call('ui.back')
+        client.call('settings.run', PLUGIN)       # looks, as nothing was found at the start
+        wait('the plugin finding the release', lambda: to in (detail(client) or ''), 60, ru)
+        ru.say('      the plugin says: %s' % detail(client))
+        pressed = time.time()
+        try:
+            client.call('settings.run', PLUGIN)
+        except (OSError, ConnectionError, ValueError):
+            pass
     said = None
     while True:
         ru.check(time.time() < pressed + target.install_timeout, 'no run of the new version within %d s: %s (%s)' % (target.install_timeout, said, ru.last_log(target)))
         time.sleep(3)
         try:
             with ru.DebugClient(target.host, target.port, timeout=20) as other:
-                if other.call('info')['uptimeMs'] / 1000 < time.time() - pressed - 2:
+                # By itself, the copy may start again to compile the plugin first: the job's end tells.
+                if args.through == 'itself':
+                    if {'update.last', 'update.old'} & set(target.names('updater')):
+                        break
+                elif other.call('info')['uptimeMs'] / 1000 < time.time() - pressed - 2:
                     break
                 now = detail(other)
                 if now != said and (said is None or not now or now.split(' ')[0] != said.split(' ')[0]):

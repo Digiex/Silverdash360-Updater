@@ -16,10 +16,11 @@ The PC version of 1.1.0 updates itself and doesn't need this.
 2. Restart Silverdash360 when the store asks.
 3. The update begins by itself after that restart, and the footer says how the download goes. Should it fail, choose
    **Silverdash360 Update** in Apps, or in settings, to try again: it begins by itself once for each release
-   (`Data\silverdash-updater.txt` notes which; a `*` there has it always wait to be chosen).
+   (`Data\silverdash-updater.txt` notes which; a `*` there has it always wait to be chosen, and a second line
+   `from <address>` has releases looked for there in place of GitHub, for a test).
 
 Silverdash360's own update page works too once the plugin is installed: its "update now" goes through the plugin,
-with the page's own progress bar.
+with the page's own progress bar; the page shows that bar too when the plugin has begun by itself.
 4. The screen goes dark for some seconds while the files are swapped, and the new version starts.
 
 The version replaced is kept in the dashboard's `bak` folder, as 1.1.0's own updater would have left it. Settings,

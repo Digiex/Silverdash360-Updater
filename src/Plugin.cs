@@ -114,6 +114,7 @@ sealed class Session
         state = host.Text("Checking", "Looking for a newer version");
         host.AddTitles(new Titles(this));
         host.AddMainSetting(() => new MenuEntry { Id = "silverdash-updater", Title = host.Name, Detail = state, Run = Begin });
+        LookWhereTold();
         Background.OnUi(() => Look(false));
         TakeUpdatePage(60);
     }
@@ -157,6 +158,8 @@ sealed class Session
             }
             navigated.AddEventHandler(frame, Delegate.CreateDelegate(navigated.EventHandlerType, this,
                 typeof(Session).GetMethod(nameof(Opened), BindingFlags.Instance | BindingFlags.NonPublic)));
+            // The page may be open already: the dashboard's own check at the start offers what it finds.
+            Opened(Part(frame, "Content"));
         }
         catch (Exception e)
         {
@@ -167,10 +170,12 @@ sealed class Session
     // On the UI thread, once a page has opened and filled itself in.
     void Opened(object page)
     {
+        open = null;
         if (page == null || page.GetType().FullName != "Silverdash360.Pages.UpdatePage")
         {
             return;
         }
+        open = page;
         try
         {
             UpdateService.Release offered = Part(page, "release") as UpdateService.Release;
@@ -182,6 +187,11 @@ sealed class Session
             }
             now.GetType().GetField("Run").SetValue(now, (Action)(() => BeginOn(page, offered)));
             host.Log("the update page's own update goes through this plugin");
+            // An update begun already, by itself or from Apps: the page shows how far it is, not its choices.
+            if (working && onPage == null)
+            {
+                Show(page);
+            }
         }
         catch (Exception e)
         {
@@ -191,6 +201,8 @@ sealed class Session
 
     // The page being updated from, and its own way of showing how far it has got; null from Apps or settings.
     object onPage;
+    // The update page while it is the one open.
+    object open;
 
     // On the UI thread: "update now" on the update page, which then looks as it does for an install of its own.
     void BeginOn(object page, UpdateService.Release release)
@@ -199,6 +211,14 @@ sealed class Session
         {
             return;
         }
+        Show(page);
+        found = release;
+        Begin();
+    }
+
+    // On the UI thread: the page as it looks for an install of its own, its bar in place of its choices.
+    void Show(object page)
+    {
         try
         {
             Put(page, "installing", true);
@@ -213,8 +233,6 @@ sealed class Session
             host.Log("the update page doesn't show the update: {0}", e.Message);
             onPage = null;
         }
-        found = release;
-        Begin();
     }
 
     // On the UI thread: the page as it is after an install that failed, with its choices back and why.
@@ -298,6 +316,11 @@ sealed class Session
             {
                 host.Log("{0} is out: updating without being asked", release.Tag);
                 Begin();
+                // The dashboard's own check may have opened its page with the same release meanwhile.
+                if (working && open != null && onPage == null)
+                {
+                    Show(open);
+                }
             }
             else if (release != null || tell)
             {
@@ -322,19 +345,22 @@ sealed class Session
                 return false;
             }
             string note = folder + "/Data/" + StartedName;
+            string from = "";
             if (files.Stat(note) != null)
             {
-                string last = System.Text.Encoding.UTF8.GetString(files.ReadAllBytes(note)).Trim();
+                string[] lines = System.Text.Encoding.UTF8.GetString(files.ReadAllBytes(note)).Replace("\r", "").Split('\n');
+                string last = lines[0].Trim();
                 if (last == "*" || last == tag)
                 {
                     return false;
                 }
+                from = string.Join("", lines.Skip(1).Where(l => l.StartsWith(FromMark)).Take(1).Select(l => "\n" + l));
             }
             if (files.Stat(folder + "/Data") == null)
             {
                 files.CreateDirectory(folder + "/Data");
             }
-            Write(files, note, System.Text.Encoding.UTF8.GetBytes(tag));
+            Write(files, note, System.Text.Encoding.UTF8.GetBytes(tag + from));
             return true;
         }
         catch (Exception e)
@@ -344,7 +370,34 @@ sealed class Session
         }
     }
 
-    const string StartedName = "silverdash-updater.txt";
+    const string StartedName = "silverdash-updater.txt", FromMark = "from ";
+
+    // A line "from <address>" after the note's first has the releases looked for there in place of GitHub, as 1.1.0's
+    // own check is told by its debug server: for a test, or a mirror.
+    void LookWhereTold()
+    {
+        try
+        {
+            XboxFileSystem files = host.Files;
+            string folder = AppFolder.Path(files);
+            string note = folder == null ? null : folder + "/Data/" + StartedName;
+            if (note == null || files.Stat(note) == null)
+            {
+                return;
+            }
+            string line = System.Text.Encoding.UTF8.GetString(files.ReadAllBytes(note)).Replace("\r", "").Split('\n').Skip(1)
+                .FirstOrDefault(l => l.StartsWith(FromMark));
+            if (line != null && line.Length > FromMark.Length)
+            {
+                UpdateService.Source = line.Substring(FromMark.Length).Trim();
+                host.Log("releases are looked for at {0}", UpdateService.Source);
+            }
+        }
+        catch (Exception e)
+        {
+            host.Log("the note isn't read: {0}", e.Message);
+        }
+    }
 
     // On the UI thread: A on the app, or on the entry in settings; or the start, for a release it hasn't begun before.
     void Begin()
