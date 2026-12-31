@@ -115,6 +115,147 @@ sealed class Session
         host.AddTitles(new Titles(this));
         host.AddMainSetting(() => new MenuEntry { Id = "silverdash-updater", Title = host.Name, Detail = state, Run = Begin });
         Background.OnUi(() => Look(false));
+        TakeUpdatePage();
+    }
+
+    // 1.1.0's own update page offers the release and then fails to install it. Its "update now" is made this plugin's:
+    // the page shows its bar and what's going on as it would, and the files are put in place by updater.xex. The
+    // page isn't a plugin's to change, so its parts are found by the names 1.1.0 gave them, which is the one version
+    // this runs in; where one isn't found the page is left as it is, and the entry in Apps and settings still works.
+    void TakeUpdatePage()
+    {
+        try
+        {
+            object frame = typeof(UpdateService).Assembly.GetType("Program", true).GetProperty("Frame").GetValue(null);
+            EventInfo navigated = frame.GetType().GetEvent("Navigated");
+            navigated.AddEventHandler(frame, Delegate.CreateDelegate(navigated.EventHandlerType, this,
+                typeof(Session).GetMethod(nameof(Opened), BindingFlags.Instance | BindingFlags.NonPublic)));
+        }
+        catch (Exception e)
+        {
+            host.Log("the update page is left as it is: {0}", e.Message);
+        }
+    }
+
+    // On the UI thread, once a page has opened and filled itself in.
+    void Opened(object page)
+    {
+        if (page == null || page.GetType().FullName != "Silverdash360.Pages.UpdatePage")
+        {
+            return;
+        }
+        try
+        {
+            UpdateService.Release offered = Part(page, "release") as UpdateService.Release;
+            System.Collections.IEnumerable choices = Part(Part(page, "actions"), "Items") as System.Collections.IEnumerable;
+            object now = choices?.Cast<object>().FirstOrDefault();
+            if (offered == null || now == null)
+            {
+                return;
+            }
+            now.GetType().GetField("Run").SetValue(now, (Action)(() => BeginOn(page, offered)));
+            host.Log("the update page's own update goes through this plugin");
+        }
+        catch (Exception e)
+        {
+            host.Log("the update page is left as it is: {0}", e.Message);
+        }
+    }
+
+    // The page being updated from, and its own way of showing how far it has got; null from Apps or settings.
+    object onPage;
+
+    // On the UI thread: "update now" on the update page, which then looks as it does for an install of its own.
+    void BeginOn(object page, UpdateService.Release release)
+    {
+        if (working)
+        {
+            return;
+        }
+        try
+        {
+            Put(page, "installing", true);
+            Put(Part(page, "Legend"), "Text", "");
+            Put(Part(page, "StatusText"), "Text", "");
+            Put(Part(page, "actions"), "IsVisible", false);
+            Put(Part(page, "progressPanel"), "IsVisible", true);
+            onPage = page;
+        }
+        catch (Exception e)
+        {
+            host.Log("the update page doesn't show the update: {0}", e.Message);
+            onPage = null;
+        }
+        found = release;
+        Begin();
+    }
+
+    // On the UI thread: the page as it is after an install that failed, with its choices back and why.
+    void GiveBack(string problem)
+    {
+        object page = onPage;
+        onPage = null;
+        if (page == null)
+        {
+            return;
+        }
+        try
+        {
+            Put(page, "installing", false);
+            Put(Part(page, "progressPanel"), "IsVisible", false);
+            object actions = Part(page, "actions");
+            Put(actions, "IsVisible", true);
+            Put(Part(page, "StatusText"), "Text", problem);
+            // As the page does it: the kit's own way of giving a control the pad.
+            actions.GetType().Assembly.GetType("Adk360.Controls.FocusHelper", true)
+                .GetMethods(BindingFlags.Static | BindingFlags.Public).First(m => m.Name == "Focus" && m.GetParameters().Length == 1)
+                .Invoke(null, new[] { actions });
+        }
+        catch (Exception e)
+        {
+            host.Log("the update page wasn't put back: {0}", e.Message);
+        }
+    }
+
+    // A field or property of an object's, its own or inherited, by name.
+    static object Part(object of, string name)
+    {
+        const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        for (Type type = of?.GetType(); type != null; type = type.BaseType)
+        {
+            FieldInfo field = type.GetField(name, Any);
+            if (field != null)
+            {
+                return field.GetValue(of);
+            }
+            PropertyInfo property = type.GetProperty(name, Any);
+            if (property != null)
+            {
+                return property.GetValue(of);
+            }
+        }
+        throw new MissingMemberException(of?.GetType().Name ?? "null", name);
+    }
+
+    static void Put(object of, string name, object value)
+    {
+        const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        for (Type type = of?.GetType(); type != null; type = type.BaseType)
+        {
+            FieldInfo field = type.GetField(name, Any);
+            if (field != null)
+            {
+                field.SetValue(of, value);
+                return;
+            }
+            PropertyInfo property = type.GetProperty(name, Any);
+            if (property != null && property.CanWrite)
+            {
+                property.SetValue(of, value);
+                return;
+            }
+        }
+        throw new MissingMemberException(of?.GetType().Name ?? "null", name);
     }
 
     // On the UI thread. The latest release, by 1.1.0's own check (which a test points at a server of its own).
@@ -203,6 +344,7 @@ sealed class Session
                 state = host.Text("Failed", "The update failed: {0}").Replace("{0}", error.Message);
                 host.Log("not updated: {0}", error);
                 host.ShowStatus(state);
+                GiveBack(state);
                 return;
             }
             state = host.Text("Restarting", "Restarting to finish the update");
@@ -213,6 +355,7 @@ sealed class Session
             working = false;
             state = refused;
             host.ShowStatus(refused);
+            GiveBack(refused);
         });
     }
 
@@ -434,7 +577,22 @@ sealed class Session
             return;
         }
         shown = now;
-        Background.OnUi(() => host.ShowStatus(line));
+        Background.OnUi(() =>
+        {
+            host.ShowStatus(line);
+            if (onPage != null)
+            {
+                try
+                {
+                    Call(onPage, "ShowProgress", text, fraction);
+                }
+                catch (Exception e)
+                {
+                    host.Log("the update page doesn't show the update: {0}", e.Message);
+                    onPage = null;
+                }
+            }
+        });
     }
 
     sealed class Titles : ITitleSource
