@@ -1,0 +1,9 @@
+bin/
+obj/
+dist/
+# Silverdash360 1.1.0's own assembly, which build.ps1 takes from that release's zip.
+ref/
+# Built by build.ps1 from the Xbox 360 ADK's native\updater.
+Assets/updater.xex
+tests/out/
+__pycache__/

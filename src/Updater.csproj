@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Silverdash360 Update: built against Silverdash360 1.1.0's own Silverdash360.dll (ref\, which build.ps1 takes from
+       that release's zip), as it runs inside that version and calls its updater. Nothing is copied: the dashboard has
+       every assembly. The build lays the plugin out in bin\<configuration>\Plugins\silverdash-updater\. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Library</OutputType>
+    <AssemblyName>Digiex.SilverdashUpdater</AssemblyName>
+    <RootNamespace>Digiex.SilverdashUpdater</RootNamespace>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType>
+    <Silverdash360Ref Condition="'$(Silverdash360Ref)' == ''">$(MSBuildThisFileDirectory)..\ref\</Silverdash360Ref>
+    <PluginLayout>$(MSBuildProjectDirectory)\bin\$(Configuration)\Plugins\silverdash-updater\</PluginLayout>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Silverdash360" HintPath="$(Silverdash360Ref)Silverdash360.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="CheckSilverdash" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(Silverdash360Ref)Silverdash360.dll')">
+    <Error Text="Silverdash360.dll isn't in $(Silverdash360Ref): build.ps1 takes it from Silverdash360 1.1.0's zip." />
+  </Target>
+  <Target Name="LayOutPlugin" AfterTargets="Build">
+    <ItemGroup>
+      <_PluginAsset Include="$(MSBuildProjectDirectory)\..\Assets\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(PluginLayout)plugin.dll" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\plugin.json" DestinationFolder="$(PluginLayout)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_PluginAsset)" DestinationFolder="$(PluginLayout)Assets\%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
