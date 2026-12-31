@@ -131,7 +131,8 @@ def run(ru, target, server, args, have, to, index):
         target.send(b'from the version before', name)
     target.call('fs.mkdir', target.folder + '/Data')
     target.send(index, 'Data/store-index.json')
-    for name, content in list(ru.KEPT.items()) + [(ru.DEBUG_SERVER, b'on')]:
+    # The plugin begins an update it finds at the start by itself; here it waits for the test's server to be named.
+    for name, content in list(ru.KEPT.items()) + [(ru.DEBUG_SERVER, b'on'), ('Data/silverdash-updater.txt', b'*')]:
         target.send(content, name)
 
     target.start()

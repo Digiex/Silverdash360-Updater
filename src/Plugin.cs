@@ -126,7 +126,12 @@ sealed class Session
             state = release != null
                 ? host.Text("Ready", "Update to {0}").Replace("{0}", release.Name ?? release.Tag)
                 : why ?? host.Text("None", "No newer version");
-            if (release != null || tell)
+            if (release != null && !tell && StartsItself(release.Tag))
+            {
+                host.Log("{0} is out: updating without being asked", release.Tag);
+                Begin();
+            }
+            else if (release != null || tell)
             {
                 host.ShowStatus(release != null
                     ? host.Text("ReadyHint", "{0} is out: choose {1} in Apps or in settings to update").Replace("{0}", release.Name ?? release.Tag).Replace("{1}", host.Name)
@@ -135,7 +140,45 @@ sealed class Session
         });
     }
 
-    // On the UI thread: A on the app, or on the entry in settings.
+    // Whether the update found at the start is begun without being asked: once for each release, so one that fails
+    // isn't downloaded again at every start; after that it waits to be chosen. Data\silverdash-updater.txt, in
+    // Silverdash360's folder, has the release last begun this way; a * there has every one wait to be chosen.
+    bool StartsItself(string tag)
+    {
+        try
+        {
+            XboxFileSystem files = host.Files;
+            string folder = AppFolder.Path(files);
+            if (folder == null || files.IsReadOnly(folder) || string.IsNullOrEmpty(tag))
+            {
+                return false;
+            }
+            string note = folder + "/Data/" + StartedName;
+            if (files.Stat(note) != null)
+            {
+                string last = System.Text.Encoding.UTF8.GetString(files.ReadAllBytes(note)).Trim();
+                if (last == "*" || last == tag)
+                {
+                    return false;
+                }
+            }
+            if (files.Stat(folder + "/Data") == null)
+            {
+                files.CreateDirectory(folder + "/Data");
+            }
+            Write(files, note, System.Text.Encoding.UTF8.GetBytes(tag));
+            return true;
+        }
+        catch (Exception e)
+        {
+            host.Log("not begun by itself: {0}", e.Message);
+            return false;
+        }
+    }
+
+    const string StartedName = "silverdash-updater.txt";
+
+    // On the UI thread: A on the app, or on the entry in settings; or the start, for a release it hasn't begun before.
     void Begin()
     {
         if (working)
